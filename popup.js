@@ -24,6 +24,8 @@ function setBadge(id, text, cls) {
 }
 
 async function loadPopup() {
+  const verEl = document.getElementById("extVersion");
+  if (verEl) verEl.textContent = "v" + chrome.runtime.getManifest().version;
   const { config, logs = [] } = await chrome.storage.local.get(["config", "logs"]);
   currentConfig = mergeConfigWithDefaults(config);
 
@@ -47,7 +49,7 @@ async function loadPopup() {
       }
       setBadge(
         "tabStatus",
-        `[${res.state.siteLabel}] ${res.state.statusText} (${res.state.autoTurns}/${currentConfig.maxAutoTurns})`,
+        `[${res.state.siteLabel} v${res.state.scriptVersion || "?"}] ${res.state.statusText} (${res.state.autoTurns}/${currentConfig.maxAutoTurns})`,
         "ok"
       );
 

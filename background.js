@@ -163,7 +163,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           ? { ...freshCfg.wecom, ...message.wecomConfig }
           : freshCfg.wecom;
         const res = await sendWeComWebhook(wecomCfg, message.payloadVars || {});
-        if (message.logResult !== false) {
+        if (message.logResult === true) {
           const sitePrefix = message.payloadVars?.site ? `[${message.payloadVars.site}] ` : "";
           await appendLog({
             level: res.ok ? "info" : "error",
@@ -176,7 +176,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         sendResponse(res);
       } catch (err) {
         const msg = String(err?.message || err);
-        if (message.logResult !== false) {
+        if (message.logResult === true) {
           await appendLog({
             level: "error",
             action: "WECOM_ERROR",

@@ -15,7 +15,10 @@
   const SITE = detectSite();
 
   let config = null;
+  const SCRIPT_VERSION = chrome.runtime.getManifest().version;
+
   let state = {
+    scriptVersion: SCRIPT_VERSION,
     siteKey: SITE.key,
     siteLabel: SITE.label,
     autoTurns: 0,
@@ -48,11 +51,21 @@
     return (hash >>> 0).toString(36) + "_" + str.length;
   }
 
-  function logEvent(level, action, detail) {
-    chrome.runtime.sendMessage({
-      type: "APPEND_LOG",
-      entry: { level, action, detail: `[${SITE.label}] ${detail}` }
-    }).catch(() => {});
+  async function logEvent(level, action, detail) {
+    const entry = { level, action, detail: `[${SITE.label}] ${detail}` };
+    try {
+      const res = await chrome.runtime.sendMessage({ type: "APPEND_LOG", entry });
+      if (res?.ok) return;
+    } catch (_) {}
+    // 兜底直接写入本地日志，确保绝不丢日志
+    try {
+      const { logs = [] } = await chrome.storage.local.get("logs");
+      const next = [
+        { time: new Date().toLocaleTimeString("zh-CN", { hour12: false }), ...entry },
+        ...logs
+      ].slice(0, 50);
+      await chrome.storage.local.set({ logs: next });
+    } catch (_) {}
   }
 
   function queryDeepAll(selector, root = document) {
@@ -208,22 +221,34 @@
 
     const wecom = config?.wecom;
     if (!wecom?.enabled) {
-      logEvent("info", "WECOM_SKIP", `未开启企微推送开关，已跳过（${trigger}）`);
+      await logEvent("info", "WECOM_SKIP", `企微推送：未执行（未开启企微推送开关，触发=${trigger}）`);
       return { ok: false, skipped: true };
     }
     if (!wecom?.webhookUrl || !wecom.webhookUrl.trim()) {
-      logEvent("error", "WECOM_SKIP", `企微已开启但未填写 Webhook URL，无法推送（${trigger}）`);
+      await logEvent("error", "WECOM_SKIP", `企微推送：未执行（未填写 Webhook URL，触发=${trigger}）`);
       return { ok: false, skipped: true };
     }
 
-    if (trigger === "MAX_TURNS" && !wecom.notifyOnMaxTurns) return { ok: false, skipped: true };
-    if (trigger === "LLM_ERROR" && !wecom.notifyOnLlmError) return { ok: false, skipped: true };
-    if (trigger === "SEND_FAILED" && !wecom.notifyOnSendFailed) return { ok: false, skipped: true };
-    if (trigger === "NO_RULE_MATCH" && !wecom.notifyOnNoRuleMatch) return { ok: false, skipped: true };
+    if (trigger === "MAX_TURNS" && !wecom.notifyOnMaxTurns) {
+      await logEvent("info", "WECOM_SKIP", "企微推送：未执行（设置中未勾选“达到最大自动轮数上限”）");
+      return { ok: false, skipped: true };
+    }
+    if (trigger === "LLM_ERROR" && !wecom.notifyOnLlmError) {
+      await logEvent("info", "WECOM_SKIP", "企微推送：未执行（设置中未勾选“决策模型调用失败”）");
+      return { ok: false, skipped: true };
+    }
+    if (trigger === "SEND_FAILED" && !wecom.notifyOnSendFailed) {
+      await logEvent("info", "WECOM_SKIP", "企微推送：未执行（设置中未勾选“找不到输入框发送失败”）");
+      return { ok: false, skipped: true };
+    }
+    if (trigger === "NO_RULE_MATCH" && !wecom.notifyOnNoRuleMatch) {
+      return { ok: false, skipped: true };
+    }
 
     try {
       const res = await chrome.runtime.sendMessage({
         type: "WECOM_PUSH",
+        logResult: false,
         wecomConfig: wecom,
         payloadVars: {
           site: SITE.label,
@@ -236,12 +261,19 @@
         }
       });
       if (!res) {
-        logEvent("error", "WECOM_ERROR", "后台未响应企微推送请求（请刷新扩展或重新加载当前页）");
+        await logEvent("error", "WECOM_ERROR", `企微推送：已触发 -> 失败（后台未响应，触发=${trigger}）`);
+        return { ok: false, error: "后台未响应" };
+      }
+      if (res.ok) {
+        await logEvent("info", "WECOM_PUSH", `企微推送：已执行 -> 成功（触发=${trigger}）`);
+      } else {
+        await logEvent("error", "WECOM_ERROR", `企微推送：已执行 -> 失败（${res.error || "未知错误"}）`);
       }
       return res;
     } catch (err) {
-      logEvent("error", "WECOM_ERROR", `调用企微推送失败: ${err?.message || err}`);
-      return { ok: false, error: String(err?.message || err) };
+      const msg = String(err?.message || err);
+      await logEvent("error", "WECOM_ERROR", `企微推送：已触发 -> 异常（${msg}）`);
+      return { ok: false, error: msg };
     }
   }
 
@@ -370,7 +402,7 @@
 
     drawerEl.innerHTML = `
       <div class="gap-drawer-title">
-        <span>${escapeHtml(SITE.label)} 实时 DOM 诊断</span>
+        <span>${escapeHtml(SITE.label)} 实时 DOM 诊断 (v${escapeHtml(SCRIPT_VERSION)})</span>
         <span style="font-weight:400;color:#94a3b8;font-size:11px;">${config?.wecom?.enabled ? "企微推送已开" : "企微推送未开"}</span>
       </div>
       <div class="gap-diag-row">
@@ -518,7 +550,7 @@
       if (!state.maxTurnsNotified) {
         state.maxTurnsNotified = true;
         const reason = `已达到最大连续自动回复次数（${state.autoTurns}/${config.maxAutoTurns}），为防死循环已暂停`;
-        logEvent("info", "MAX_TURNS", reason);
+        await logEvent("info", "MAX_TURNS", `停止信号(MAX_TURNS)：${reason}`);
         await triggerStopNotification("MAX_TURNS", reason, text);
       }
       return;
@@ -581,7 +613,7 @@
             state.lastHandledSignature = signature;
             const stopReason = llmReason || "决策模型判断无法继续推进，需人工确认";
             updateHud(`已停止: ${stopReason}`, "stopped");
-            logEvent("info", "LLM_STOP", stopReason);
+            await logEvent("info", "LLM_STOP", `停止信号(LLM_STOP)：${stopReason}`);
             await triggerStopNotification("LLM_STOP", stopReason, text);
             return;
           } else {
@@ -592,7 +624,7 @@
           state.lastHandledSignature = signature;
           const errReason = `决策模型调用失败: ${res?.error || "未知错误"}`;
           updateHud("决策模型调用失败", "stopped");
-          logEvent("error", "LLM_ERROR", errReason);
+          await logEvent("error", "LLM_ERROR", `停止信号(LLM_ERROR)：${errReason}`);
           await triggerStopNotification("LLM_ERROR", errReason, text);
           return;
         }
