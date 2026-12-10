@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>AI Auto-Pilot 设置</title>
+  <link rel="stylesheet" href="options.css" />
+</head>
+<body>
+  <div class="container">
+    <h1>AI Auto-Pilot 配置中心（Gemini &amp; ChatGPT）</h1>
+    <p class="subtitle">自定义自动点击权限按钮、多场景条件回复规则、决策模型接入，以及无法推进时的企业微信 Webhook 通知。</p>
+
+    <div class="section">
+      <h2>1. 基础监控与安全保护</h2>
+      <div class="grid-2">
+        <div class="field">
+          <label><input type="checkbox" id="enabled" /> 启用全局监控（Gemini &amp; ChatGPT）</label>
+          <label><input type="checkbox" id="showHud" /> 在页面右下角显示状态浮窗与诊断面板</label>
+          <label><input type="checkbox" id="notifyOnStop" /> 状态停止（stop）时弹出系统桌面通知</label>
+        </div>
+        <div class="field">
+          <label for="replyMode">回复决策模式</label>
+          <select id="replyMode">
+            <option value="rules_only">仅规则引擎（零延迟、无 API 费用）</option>
+            <option value="rules_then_llm">规则优先，未命中时调用决策模型（推荐）</option>
+            <option value="llm_only">始终由决策模型判断</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="field">
+          <label for="maxAutoTurns">单次会话最大连续自动回复次数</label>
+          <input type="number" id="maxAutoTurns" min="1" max="100" />
+          <div class="hint">防止死循环；你手动发一条消息后会自动清零。</div>
+        </div>
+        <div class="field">
+          <label for="stableMs">输出稳定等待时间 (ms)</label>
+          <input type="number" id="stableMs" min="500" max="10000" step="100" />
+          <div class="hint">AI 停止流式输出后，文本保持不变多久才触发判断。</div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="field">
+          <label for="cooldownMs">两次自动回复最小冷却间隔 (ms)</label>
+          <input type="number" id="cooldownMs" min="1000" max="60000" step="500" />
+        </div>
+        <div class="field">
+          <label for="pollIntervalMs">页面轮询检测间隔 (ms)</label>
+          <input type="number" id="pollIntervalMs" min="500" max="5000" step="100" />
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2>2. 自动点击按钮配置</h2>
+      <div class="field">
+        <label><input type="checkbox" id="autoClickEnabled" /> 启用自动点击确认/续写按钮</label>
+      </div>
+      <div class="field">
+        <label for="clickButtonTexts">允许自动点击的按钮文案（每行一个，不区分大小写）</label>
+        <textarea id="clickButtonTexts" rows="4"></textarea>
+        <div class="hint">默认包含 Gemini 的“始终允许 / Always allow”以及 ChatGPT 截断时的“Continue generating / 继续生成”。</div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2>3. 条件回复规则引擎（按顺序从上到下匹配）</h2>
+      <div id="rulesList"></div>
+      <button type="button" class="btn" id="addRuleBtn">+ 新增一条规则</button>
+    </div>
+
+    <div class="section">
+      <h2>4. 决策模型 / 小模型配置（OpenAI 兼容接口）</h2>
+      <div class="field">
+        <label><input type="checkbox" id="llmEnabled" /> 启用决策模型</label>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label for="llmApiUrl">Chat Completions API URL</label>
+          <input type="text" id="llmApiUrl" placeholder="http://localhost:11434/v1/chat/completions" />
+          <div class="hint">支持 Ollama 本地模型、OpenAI、DeepSeek 或 Gemini OpenAI 兼容端点。</div>
+        </div>
+        <div class="field">
+          <label for="llmModel">模型名称</label>
+          <input type="text" id="llmModel" placeholder="qwen2.5:7b / gpt-4o-mini / gemini-2.5-flash" />
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label for="llmApiKey">API Key（本地 Ollama 可留空）</label>
+          <input type="password" id="llmApiKey" placeholder="sk-..." />
+        </div>
+        <div class="field">
+          <label for="llmMaxChars">发送给决策模型的最大末尾字符数</label>
+          <input type="number" id="llmMaxChars" min="500" max="20000" step="500" />
+        </div>
+      </div>
+      <div class="field">
+        <label for="llmSystemPrompt">决策系统提示词（要求返回 JSON: action / reply_text / reason）</label>
+        <textarea id="llmSystemPrompt" rows="8"></textarea>
+      </div>
+      <button type="button" class="btn" id="testLlmBtn">测试决策模型连通性</button>
+      <span id="llmTestResult" class="hint" style="margin-left: 10px;"></span>
+    </div>
+
+    <div class="section">
+      <h2>5. 企业微信机器人 Webhook 推送（状态停止 / 无法推进时告警）</h2>
+      <div class="field">
+        <label><input type="checkbox" id="wecomEnabled" /> 启用企微机器人 Webhook 推送</label>
+      </div>
+      <div class="field">
+        <label for="wecomWebhookUrl">企微机器人 Webhook URL</label>
+        <input type="text" id="wecomWebhookUrl" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=你的KEY" />
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label for="wecomMsgType">推送内容格式</label>
+          <select id="wecomMsgType">
+            <option value="markdown">Markdown 格式（推荐，企微原生渲染）</option>
+            <option value="text">纯文本格式（支持 @成员）</option>
+            <option value="raw_json">自定义完整 JSON Payload（高级 / 兼容其他 Webhook）</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="wecomMaxReplyChars">{{reply}} 变量最大截取字符数</label>
+          <input type="number" id="wecomMaxReplyChars" min="100" max="3000" step="100" />
+          <div class="hint">自动按企微 UTF-8 字节上限安全截断，防止超长报错。</div>
+        </div>
+      </div>
+      <div class="field">
+        <label for="wecomMentionedList">纯文本模式 @提醒列表（可选，如 @all 或多个 userid 逗号分隔）</label>
+        <input type="text" id="wecomMentionedList" placeholder="@all" />
+      </div>
+      <div class="field">
+        <label>触发推送的停止场景（除决策模型返回 stop 外）</label>
+        <div class="check-row">
+          <label><input type="checkbox" id="wecomOnMaxTurns" /> 达到最大自动轮数上限</label>
+          <label><input type="checkbox" id="wecomOnLlmError" /> 决策模型调用失败</label>
+          <label><input type="checkbox" id="wecomOnSendFailed" /> 找不到输入框发送失败</label>
+          <label><input type="checkbox" id="wecomOnNoRuleMatch" /> 仅规则模式下未命中任何规则</label>
+        </div>
+      </div>
+      <div class="field">
+        <div class="inline-tools">
+          <label for="wecomTemplate" style="margin-bottom:0;">推送内容模板（点击下方变量标签可快速插入）</label>
+          <button type="button" class="btn sm" id="fillWecomTemplateBtn">填充当前格式示例模板</button>
+        </div>
+        <div class="var-chips" id="varChips">
+          <span class="var-chip" data-var="{{site}}" title="站点名称：Gemini 或 ChatGPT">{{site}}</span>
+          <span class="var-chip" data-var="{{reason}}" title="停止或中断原因">{{reason}}</span>
+          <span class="var-chip" data-var="{{reply}}" title="AI 最新一条回复内容">{{reply}}</span>
+          <span class="var-chip" data-var="{{trigger}}" title="触发类型：LLM_STOP / MAX_TURNS 等">{{trigger}}</span>
+          <span class="var-chip" data-var="{{turns}}" title="当前自动轮数，如 3/10">{{turns}}</span>
+          <span class="var-chip" data-var="{{title}}" title="当前对话页面标题">{{title}}</span>
+          <span class="var-chip" data-var="{{url}}" title="当前对话链接">{{url}}</span>
+          <span class="var-chip" data-var="{{time}}" title="触发时间">{{time}}</span>
+        </div>
+        <textarea id="wecomTemplate" rows="8"></textarea>
+      </div>
+      <button type="button" class="btn" id="testWecomBtn">发送测试消息到企微</button>
+      <span id="wecomTestResult" class="hint" style="margin-left: 10px;"></span>
+    </div>
+
+    <div class="section">
+      <h2>6. 高级：分站点 DOM 选择器适配（Gemini / ChatGPT）</h2>
+      <div class="tabs">
+        <div class="tab-group">
+          <button type="button" class="tab-btn active" data-site-tab="gemini">Gemini 选择器</button>
+          <button type="button" class="tab-btn" data-site-tab="chatgpt">ChatGPT 选择器</button>
+        </div>
+        <button type="button" class="btn sm" id="resetSiteSelectorsBtn">恢复当前站点默认选择器</button>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label for="selResponse">回复内容容器选择器（每行一个）</label>
+          <textarea id="selResponse" rows="4"></textarea>
+        </div>
+        <div class="field">
+          <label for="selInput">输入框选择器（每行一个）</label>
+          <textarea id="selInput" rows="4"></textarea>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label for="selSend">发送按钮选择器（每行一个）</label>
+          <textarea id="selSend" rows="4"></textarea>
+        </div>
+        <div class="field">
+          <label for="selStop">停止生成按钮选择器（每行一个）</label>
+          <textarea id="selStop" rows="4"></textarea>
+        </div>
+      </div>
+    </div>
+
+    <div class="footer-bar">
+      <div>
+        <button type="button" class="btn danger" id="resetDefaultBtn">恢复默认配置</button>
+      </div>
+      <div style="display: flex; align-items: center; gap: 12px;">
+        <span id="saveStatus"></span>
+        <button type="button" class="btn primary" id="saveBtn">保存配置</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="defaults.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

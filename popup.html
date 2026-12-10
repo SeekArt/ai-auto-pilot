@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>AI Auto-Pilot</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="header">
+    <div class="title">AI Auto-Pilot</div>
+    <label>
+      <input type="checkbox" id="enabledToggle" /> 启用监控
+    </label>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <span>自动点击允许/继续按钮</span>
+      <input type="checkbox" id="autoClickToggle" />
+    </div>
+    <div class="row">
+      <span>决策模式</span>
+      <span id="modeBadge" class="muted">-</span>
+    </div>
+    <div class="row">
+      <span>企微停止告警</span>
+      <span id="wecomBadge" class="muted">-</span>
+    </div>
+    <div class="row">
+      <span>当前页面状态</span>
+      <span id="tabStatus" class="muted">未连接到 Gemini / ChatGPT</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row" style="padding-top:0;">
+      <strong id="diagTitle">当前页 DOM 识别诊断</strong>
+      <a href="#" id="highlightLink" class="muted">高亮元素</a>
+    </div>
+    <div class="row">
+      <span>输入框</span>
+      <span id="diagInput" class="muted">-</span>
+    </div>
+    <div class="row">
+      <span>发送按钮</span>
+      <span id="diagSend" class="muted">-</span>
+    </div>
+    <div class="row">
+      <span>回复区域</span>
+      <span id="diagResp" class="muted">-</span>
+    </div>
+  </div>
+
+  <div class="actions" style="margin-bottom: 10px;">
+    <button id="resetBtn">重置计数</button>
+    <button id="openOptionsBtn" class="primary">规则 / 模型 / 企微设置</button>
+  </div>
+
+  <div class="card">
+    <div class="row" style="padding-top: 0;">
+      <strong>最近执行日志</strong>
+      <a href="#" id="clearLogsLink" class="muted">清空</a>
+    </div>
+    <div id="logsContainer" class="logs"></div>
+  </div>
+
+  <script src="defaults.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
