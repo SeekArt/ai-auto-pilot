@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.2.4] - 2026-12-10
+### Fixed
+- 增强 ChatGPT 网页端回复容器识别：新增 `[data-turn='assistant']`、`article[data-testid^='conversation-turn-'] .markdown`、`main .markdown.prose` 等多级选择器并自动过滤用户消息，同时识别页面错误提示框（如「消息传输超时。请重试。」），解决 Project/Codex/错误态页面无法捕获回复的问题。
+- 彻底修复自动运行时偶发卡死在「决策模型判断中...」的问题：为 `content.js -> background.js` 通信增加客户端超时保护与异常捕获、为 MV3 Service Worker 增加 15 秒保活心跳防止慢模型推理期间 Worker 被回收、HUD 实时显示推理耗时秒数，并支持自动剥离 `<think>` 思考标签。
+
 ## [1.2.3] - 2026-12-10
 ### Improved
 - 强制每条停止信号（`LLM_STOP` / `MAX_TURNS` / `LLM_ERROR` / `SEND_FAILED`）后面紧跟记录一条明确的执行结果日志：「企微推送：已执行 -> 成功 / 失败（具体原因）」或「企微推送：未执行（原因）」，并增加直接写 `chrome.storage.local` 的日志兜底，彻底杜绝无日志黑盒。

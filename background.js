@@ -40,21 +40,26 @@ function appendLog(entry) {
 
 function extractJsonObject(rawText) {
   if (!rawText) throw new Error("决策模型返回内容为空");
-  const trimmed = rawText.trim();
+  const cleaned = String(rawText).replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
   try {
-    return JSON.parse(trimmed);
+    return JSON.parse(cleaned);
   } catch (_) {
-    const match = trimmed.match(/\{[\s\S]*\}/);
+    const match = cleaned.match(/\{[\s\S]*\}/);
     if (match) {
       return JSON.parse(match[0]);
     }
-    throw new Error("无法从模型输出解析 JSON: " + trimmed.slice(0, 120));
+    throw new Error("无法从模型输出解析 JSON: " + cleaned.slice(0, 120));
   }
 }
 
 async function callDecisionLLM(llmConfig, latestResponseText) {
+  const timeoutMs = Math.max(5000, Number(llmConfig?.timeoutMs) || 45000);
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), llmConfig.timeoutMs || 25000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  // MV3 Service Worker 保活心跳：防止慢模型推理超过 30 秒时后台 Worker 被 Chrome 回收导致前端卡死
+  const keepAlive = setInterval(() => {
+    try { chrome.runtime.getPlatformInfo(() => { void chrome.runtime.lastError; }); } catch (_) {}
+  }, 15000);
 
   const maxChars = Math.max(500, Number(llmConfig.maxInputChars) || 3500);
   const snippet = latestResponseText.length > maxChars
@@ -108,10 +113,11 @@ async function callDecisionLLM(llmConfig, latestResponseText) {
   } catch (err) {
     return {
       ok: false,
-      error: err.name === "AbortError" ? "决策模型请求超时" : String(err.message || err)
+      error: err.name === "AbortError" ? `决策模型请求超时（>${Math.round(timeoutMs / 1000)}s）` : String(err.message || err)
     };
   } finally {
     clearTimeout(timer);
+    clearInterval(keepAlive);
   }
 }
 

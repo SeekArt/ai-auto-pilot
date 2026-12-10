@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AI Auto-Pilot (Gemini & ChatGPT 自动续跑与企微告警)",
-  "version": "1.2.3",
+  "version": "1.2.4",
   "description": "兼容 Gemini 与 ChatGPT 网页端：自动点击允许按钮、多条件规则/小模型决策续跑、实时 DOM 诊断，以及停止时推送企业微信 Webhook 通知。",
   "permissions": [
     "storage",

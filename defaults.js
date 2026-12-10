@@ -60,7 +60,12 @@ AI 最新回复摘录：
       responseContainers: [
         "[data-message-author-role='assistant'] .markdown",
         "[data-message-author-role='assistant']",
-        "article[data-testid^='conversation-turn-'] [data-message-author-role='assistant']"
+        "[data-turn='assistant'] .markdown",
+        "[data-turn='assistant']",
+        "article[data-testid^='conversation-turn-'] .markdown",
+        "main .markdown.prose",
+        "main .prose",
+        "article[data-testid^='conversation-turn-']"
       ],
       inputBox: [
         "#prompt-textarea",
@@ -118,7 +123,7 @@ AI 最新回复摘录：
       apiKey: "",
       model: "qwen2.5:7b",
       temperature: 0.1,
-      timeoutMs: 25000,
+      timeoutMs: 45000,
       maxInputChars: 3500,
       systemPrompt: `你是一个运行在浏览器插件中的“AI 自动化流程决策器”（兼容 Gemini 与 ChatGPT）。
 你会收到 AI 在网页端刚生成的最新一条回复（截取末尾部分）。
@@ -158,10 +163,20 @@ AI 最新回复摘录：
     return Array.isArray(candidate) && candidate.length > 0 ? candidate : clone(fallback);
   }
 
-  function mergeSiteSelectors(candidate, fallback) {
+  function mergeWithNewDefaults(candidate, fallback) {
+    if (!Array.isArray(candidate) || candidate.length === 0) return clone(fallback);
+    const out = [...candidate];
+    for (const sel of fallback) {
+      if (!out.includes(sel)) out.push(sel);
+    }
+    return out;
+  }
+
+  function mergeSiteSelectors(candidate, fallback, appendMissing = false) {
     const src = candidate && typeof candidate === "object" ? candidate : {};
+    const mergeArr = appendMissing ? mergeWithNewDefaults : nonEmptyArray;
     return {
-      responseContainers: nonEmptyArray(src.responseContainers, fallback.responseContainers),
+      responseContainers: mergeArr(src.responseContainers, fallback.responseContainers),
       inputBox: nonEmptyArray(src.inputBox, fallback.inputBox),
       sendButton: nonEmptyArray(src.sendButton, fallback.sendButton),
       stopButton: nonEmptyArray(src.stopButton, fallback.stopButton)
@@ -206,7 +221,7 @@ AI 最新回复摘录：
           { ...(stored.selectors || {}), ...(stored.sites?.gemini || {}) },
           DEFAULT_SITES.gemini
         ),
-        chatgpt: mergeSiteSelectors(stored.sites?.chatgpt, DEFAULT_SITES.chatgpt)
+        chatgpt: mergeSiteSelectors(stored.sites?.chatgpt, DEFAULT_SITES.chatgpt, true)
       }
     };
     delete merged.selectors;

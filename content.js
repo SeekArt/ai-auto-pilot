@@ -123,19 +123,84 @@
     return false;
   }
 
-  function getLatestResponseInfo() {
-    const selectors = getSiteSelectors().responseContainers || [];
-    for (const sel of selectors) {
+  function isUserTurnNode(el) {
+    if (!el) return false;
+    if (el.getAttribute?.("data-message-author-role") === "user") return true;
+    if (el.getAttribute?.("data-turn") === "user") return true;
+    if (el.closest?.("[data-message-author-role='user'], [data-turn='user']")) return true;
+    if (el.querySelector?.("[data-message-author-role='user']") && !el.querySelector?.("[data-message-author-role='assistant']")) {
+      return true;
+    }
+    return false;
+  }
+
+  function getVisiblePageErrorText() {
+    const errSelectors = [
+      "[role='alert']",
+      ".text-token-text-error",
+      "div[class*='border-red']",
+      "div[class*='text-red']"
+    ];
+    for (const sel of errSelectors) {
       const nodes = queryDeepAll(sel).filter(isVisible);
-      if (nodes.length > 0) {
-        const last = nodes[nodes.length - 1];
-        const text = (last.innerText || last.textContent || "").trim();
-        if (text) {
-          return { text, count: nodes.length, el: last, selector: sel };
+      for (let i = nodes.length - 1; i >= 0; i--) {
+        const node = nodes[i];
+        if (node.closest("#gemini-autopilot-root")) continue;
+        const txt = (node.innerText || node.textContent || "").replace(/\s+/g, " ").trim();
+        if (txt && txt.length >= 4 && txt.length <= 240 && /(超时|重试|出错|错误|failed|error|retry|timed out|something went wrong)/i.test(txt)) {
+          return txt;
         }
       }
     }
+    return "";
+  }
+
+  function getLatestResponseInfo() {
+    const selectors = getSiteSelectors().responseContainers || [];
+    const pageError = getVisiblePageErrorText();
+    for (const sel of selectors) {
+      const nodes = queryDeepAll(sel).filter((el) => isVisible(el) && !el.closest("#gemini-autopilot-root") && !isUserTurnNode(el));
+      if (nodes.length > 0) {
+        const last = nodes[nodes.length - 1];
+        const baseText = (last.innerText || last.textContent || "").trim();
+        if (baseText) {
+          const fullText = pageError && !baseText.includes(pageError)
+            ? `${baseText}\n\n[页面错误提示] ${pageError}`
+            : baseText;
+          return { text: fullText, count: nodes.length, el: last, selector: sel };
+        }
+      }
+    }
+    if (pageError) {
+      return { text: `[页面错误提示] ${pageError}`, count: 1, el: null, selector: "[role='alert']" };
+    }
     return { text: "", count: 0, el: null, selector: "" };
+  }
+
+  function sendMessageWithTimeout(message, timeoutMs = 50000) {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          reject(new Error(`后台消息通信超时（>${Math.round(timeoutMs / 1000)}s），可能是后台 Worker 被浏览器回收或模型响应过慢`));
+        }
+      }, timeoutMs);
+
+      chrome.runtime.sendMessage(message).then((res) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(res);
+        }
+      }).catch((err) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          reject(err);
+        }
+      });
+    });
   }
 
   function findAllowButton() {
@@ -597,12 +662,26 @@
         (config.replyMode === "llm_only" || config.replyMode === "rules_then_llm");
 
       if (shouldCallLlm) {
-        updateHud("决策模型判断中...", "thinking");
-        const res = await chrome.runtime.sendMessage({
-          type: "LLM_DECIDE",
-          llmConfig: config.llm,
-          latestResponseText: text
-        });
+        const startedAt = Date.now();
+        updateHud("决策模型判断中(0s)...", "thinking");
+        const tickTimer = setInterval(() => {
+          const sec = Math.floor((Date.now() - startedAt) / 1000);
+          updateHud(`决策模型判断中(${sec}s)...`, "thinking");
+        }, 1000);
+
+        let res = null;
+        try {
+          const msgTimeout = Math.max(15000, (Number(config.llm?.timeoutMs) || 45000) + 8000);
+          res = await sendMessageWithTimeout({
+            type: "LLM_DECIDE",
+            llmConfig: config.llm,
+            latestResponseText: text
+          }, msgTimeout);
+        } catch (err) {
+          res = { ok: false, error: String(err?.message || err) };
+        } finally {
+          clearInterval(tickTimer);
+        }
 
         if (res?.ok && res.decision) {
           const { action, reply_text, reason: llmReason } = res.decision;
