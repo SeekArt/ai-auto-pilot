@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.2.2] - 2026-12-09
+### Fixed
+- 修复 `content.js` 触发停止告警时可能读取到旧内存配置导致企微推送被静默跳过的问题：每次触发 `triggerStopNotification` 均实时从 `chrome.storage.local` 读取最新配置。
+- 修复 `background.js` 并发写日志时的竞态覆盖问题（引入串行 `logQueue`），并避免静默吞掉 `WECOM_PUSH` 跳过或失败原因，全部明文记录到执行日志。
+- 设置页「发送测试消息到企微」优先走 `background.js` 的 `WECOM_PUSH` 真实链路，并在对话页诊断抽屉新增「测试企微推送」按钮便于原地验证。
+
 ## [1.2.1] - 2026-12-09
 ### Fixed
 - 将默认配置、三套企微消息模板（`markdown` / `text` / `raw_json`）、分站点默认选择器与企微 Webhook 发送逻辑抽离至共享模块 `defaults.js`。

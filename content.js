@@ -190,6 +190,14 @@
   }
 
   async function triggerStopNotification(trigger, reason, latestReplyText) {
+    // 每次触发停止通知时都读取最新存储配置，避免旧标签页持有过期的 wecom 开关状态
+    try {
+      const stored = await chrome.storage.local.get("config");
+      if (stored?.config) {
+        config = mergeConfigWithDefaults(stored.config);
+      }
+    } catch (_) {}
+
     if (config?.notifyOnStop) {
       chrome.runtime.sendMessage({
         type: "NOTIFY",
@@ -199,26 +207,42 @@
     }
 
     const wecom = config?.wecom;
-    if (!wecom?.enabled || !wecom?.webhookUrl) return;
+    if (!wecom?.enabled) {
+      logEvent("info", "WECOM_SKIP", `未开启企微推送开关，已跳过（${trigger}）`);
+      return { ok: false, skipped: true };
+    }
+    if (!wecom?.webhookUrl || !wecom.webhookUrl.trim()) {
+      logEvent("error", "WECOM_SKIP", `企微已开启但未填写 Webhook URL，无法推送（${trigger}）`);
+      return { ok: false, skipped: true };
+    }
 
-    if (trigger === "MAX_TURNS" && !wecom.notifyOnMaxTurns) return;
-    if (trigger === "LLM_ERROR" && !wecom.notifyOnLlmError) return;
-    if (trigger === "SEND_FAILED" && !wecom.notifyOnSendFailed) return;
-    if (trigger === "NO_RULE_MATCH" && !wecom.notifyOnNoRuleMatch) return;
+    if (trigger === "MAX_TURNS" && !wecom.notifyOnMaxTurns) return { ok: false, skipped: true };
+    if (trigger === "LLM_ERROR" && !wecom.notifyOnLlmError) return { ok: false, skipped: true };
+    if (trigger === "SEND_FAILED" && !wecom.notifyOnSendFailed) return { ok: false, skipped: true };
+    if (trigger === "NO_RULE_MATCH" && !wecom.notifyOnNoRuleMatch) return { ok: false, skipped: true };
 
-    await chrome.runtime.sendMessage({
-      type: "WECOM_PUSH",
-      wecomConfig: wecom,
-      payloadVars: {
-        site: SITE.label,
-        trigger,
-        reason,
-        reply: latestReplyText || "",
-        title: document.title || SITE.label,
-        url: location.href,
-        turns: `${state.autoTurns}/${config?.maxAutoTurns ?? 10}`
+    try {
+      const res = await chrome.runtime.sendMessage({
+        type: "WECOM_PUSH",
+        wecomConfig: wecom,
+        payloadVars: {
+          site: SITE.label,
+          trigger,
+          reason,
+          reply: latestReplyText || "",
+          title: document.title || SITE.label,
+          url: location.href,
+          turns: `${state.autoTurns}/${config?.maxAutoTurns ?? 10}`
+        }
+      });
+      if (!res) {
+        logEvent("error", "WECOM_ERROR", "后台未响应企微推送请求（请刷新扩展或重新加载当前页）");
       }
-    }).catch(() => {});
+      return res;
+    } catch (err) {
+      logEvent("error", "WECOM_ERROR", `调用企微推送失败: ${err?.message || err}`);
+      return { ok: false, error: String(err?.message || err) };
+    }
   }
 
   function tryAutoClickButtons() {
@@ -372,7 +396,8 @@
       <div class="gap-preview">${d.responsePreview ? "最新回复末尾：" + escapeHtml(d.responsePreview) : "尚未捕获到回复文本"}</div>
       <div class="gap-drawer-actions">
         <button type="button" data-gap-action="highlight">高亮定位元素</button>
-        <button type="button" data-gap-action="open-options">打开完整设置</button>
+        <button type="button" data-gap-action="test-wecom">测试企微推送</button>
+        <button type="button" data-gap-action="open-options">完整设置</button>
       </div>
     `;
   }
@@ -422,6 +447,11 @@
         } else if (action === "highlight") {
           const n = highlightDetectedElements();
           updateHud(`已高亮 ${n} 个页面元素`, state.statusKind);
+        } else if (action === "test-wecom") {
+          const latest = getLatestResponseInfo().text;
+          updateHud("正在测试企微推送...", "thinking");
+          const res = await triggerStopNotification("TEST", "从当前对话页手动触发的停止推送测试", latest);
+          updateHud(res?.ok ? "企微测试推送成功" : "企微推送未成功（看日志）", res?.ok ? "active" : "stopped");
         }
       });
 

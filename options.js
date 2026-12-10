@@ -288,15 +288,34 @@ document.getElementById("testWecomBtn").addEventListener("click", async () => {
   const out = document.getElementById("wecomTestResult");
   out.className = "hint";
   out.textContent = "正在推送测试消息...";
-  const res = await sendWeComWebhook(config.wecom, {
-    site: "Gemini / ChatGPT",
-    trigger: "TEST",
-    reason: "测试推送：检测到需要人工决策的步骤",
-    reply: "已完成前两步分析，接下来需要你确认是否覆盖生产环境配置后再继续。",
-    title: "自动化任务测试会话",
-    url: "https://gemini.google.com/",
-    turns: "2/10"
-  });
+  let res = null;
+  try {
+    res = await chrome.runtime.sendMessage({
+      type: "WECOM_PUSH",
+      logResult: false,
+      wecomConfig: config.wecom,
+      payloadVars: {
+        site: "Gemini / ChatGPT",
+        trigger: "TEST",
+        reason: "测试推送：检测到需要人工决策的步骤",
+        reply: "已完成前两步分析，接下来需要你确认是否覆盖生产环境配置后再继续。",
+        title: "自动化任务测试会话",
+        url: "https://gemini.google.com/",
+        turns: "2/10"
+      }
+    });
+  } catch (_) {}
+  if (!res) {
+    res = await sendWeComWebhook(config.wecom, {
+      site: "Gemini / ChatGPT",
+      trigger: "TEST",
+      reason: "测试推送：检测到需要人工决策的步骤",
+      reply: "已完成前两步分析，接下来需要你确认是否覆盖生产环境配置后再继续。",
+      title: "自动化任务测试会话",
+      url: "https://gemini.google.com/",
+      turns: "2/10"
+    });
+  }
   if (res?.ok) {
     out.className = "status-ok";
     out.textContent = "推送成功，请在企业微信群中查收。";

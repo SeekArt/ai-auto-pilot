@@ -7,6 +7,8 @@ const {
   sendWeComWebhook
 } = globalThis.AIPilotShared;
 
+let logQueue = Promise.resolve();
+
 async function getConfig() {
   const { config } = await chrome.storage.local.get("config");
   return mergeConfigWithDefaults(config);
@@ -21,16 +23,19 @@ chrome.runtime.onInstalled.addListener(async () => {
   }
 });
 
-async function appendLog(entry) {
-  const { logs = [] } = await chrome.storage.local.get("logs");
-  const next = [
-    {
-      time: new Date().toLocaleTimeString("zh-CN", { hour12: false }),
-      ...entry
-    },
-    ...logs
-  ].slice(0, 50);
-  await chrome.storage.local.set({ logs: next });
+function appendLog(entry) {
+  logQueue = logQueue.then(async () => {
+    const { logs = [] } = await chrome.storage.local.get("logs");
+    const next = [
+      {
+        time: new Date().toLocaleTimeString("zh-CN", { hour12: false }),
+        ...entry
+      },
+      ...logs
+    ].slice(0, 50);
+    await chrome.storage.local.set({ logs: next });
+  }).catch(() => {});
+  return logQueue;
 }
 
 function extractJsonObject(rawText) {
@@ -133,12 +138,14 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
 
   if (message.type === "NOTIFY") {
-    chrome.notifications.create({
-      type: "basic",
-      iconUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
-      title: message.title || "AI Auto-Pilot",
-      message: message.body || ""
-    });
+    try {
+      chrome.notifications.create({
+        type: "basic",
+        iconUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        title: message.title || "AI Auto-Pilot",
+        message: message.body || ""
+      }, () => { void chrome.runtime.lastError; });
+    } catch (_) {}
     sendResponse({ ok: true });
     return false;
   }
@@ -149,18 +156,36 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
 
   if (message.type === "WECOM_PUSH") {
-    sendWeComWebhook(message.wecomConfig, message.payloadVars || {}).then(async (res) => {
-      if (message.logResult !== false) {
-        await appendLog({
-          level: res.ok ? "info" : "error",
-          action: res.ok ? "WECOM_PUSH" : "WECOM_ERROR",
-          detail: res.ok
-            ? `企微推送成功（${message.payloadVars?.trigger || "STOP"}）`
-            : `企微推送失败: ${res.error}`
-        });
+    (async () => {
+      try {
+        const freshCfg = await getConfig();
+        const wecomCfg = message.wecomConfig?.webhookUrl
+          ? { ...freshCfg.wecom, ...message.wecomConfig }
+          : freshCfg.wecom;
+        const res = await sendWeComWebhook(wecomCfg, message.payloadVars || {});
+        if (message.logResult !== false) {
+          const sitePrefix = message.payloadVars?.site ? `[${message.payloadVars.site}] ` : "";
+          await appendLog({
+            level: res.ok ? "info" : "error",
+            action: res.ok ? "WECOM_PUSH" : "WECOM_ERROR",
+            detail: res.ok
+              ? `${sitePrefix}企微推送成功（${message.payloadVars?.trigger || "STOP"}）`
+              : `${sitePrefix}企微推送失败: ${res.error}`
+          });
+        }
+        sendResponse(res);
+      } catch (err) {
+        const msg = String(err?.message || err);
+        if (message.logResult !== false) {
+          await appendLog({
+            level: "error",
+            action: "WECOM_ERROR",
+            detail: `企微推送异常: ${msg}`
+          });
+        }
+        sendResponse({ ok: false, error: msg });
       }
-      sendResponse(res);
-    });
+    })();
     return true;
   }
 
