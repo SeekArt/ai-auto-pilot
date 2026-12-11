@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.2.5] - 2026-12-10
+### Fixed
+- 为 `content.js` 增加 `chrome.runtime?.id` 存活检测与 `safeSendMessage` 包装：当扩展被重载或更新而旧标签页尚未刷新时，自动停止轮询并在右下角浮窗提示「插件已更新，请刷新页面」，不再在扩展错误页抛出 `Extension context invalidated`。
+
 ## [1.2.4] - 2026-12-10
 ### Fixed
 - 增强 ChatGPT 网页端回复容器识别：新增 `[data-turn='assistant']`、`article[data-testid^='conversation-turn-'] .markdown`、`main .markdown.prose` 等多级选择器并自动过滤用户消息，同时识别页面错误提示框（如「消息传输超时。请重试。」），解决 Project/Codex/错误态页面无法捕获回复的问题。

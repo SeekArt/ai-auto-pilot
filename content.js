@@ -38,6 +38,50 @@
   let hudEl = null;
   let drawerEl = null;
   let pollTimer = null;
+  let contextInvalidated = false;
+
+  function isContextAlive() {
+    try {
+      return !contextInvalidated && !!(chrome && chrome.runtime && chrome.runtime.id);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function handleContextInvalidated() {
+    if (contextInvalidated) return;
+    contextInvalidated = true;
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+    if (hudEl) {
+      hudEl.classList.remove("active", "paused", "thinking");
+      hudEl.classList.add("stopped");
+      const statusNode = hudEl.querySelector(".gap-status");
+      if (statusNode) statusNode.textContent = "插件已更新，请刷新页面";
+    }
+  }
+
+  function safeSendMessage(message) {
+    if (!isContextAlive()) {
+      handleContextInvalidated();
+      return Promise.resolve(null);
+    }
+    try {
+      return chrome.runtime.sendMessage(message).catch((err) => {
+        if (/Extension context invalidated/i.test(String(err?.message || err))) {
+          handleContextInvalidated();
+        }
+        return null;
+      });
+    } catch (err) {
+      if (/Extension context invalidated/i.test(String(err?.message || err))) {
+        handleContextInvalidated();
+      }
+      return Promise.resolve(null);
+    }
+  }
 
   function getSiteSelectors() {
     return config?.sites?.[SITE.key] || {};
@@ -529,7 +573,8 @@
         if (!action) return;
         if (action === "toggle" && config) {
           config.enabled = !config.enabled;
-          await chrome.storage.local.set({ config });
+          if (!isContextAlive()) { handleContextInvalidated(); return; }
+          try { await chrome.storage.local.set({ config }); } catch (_) { handleContextInvalidated(); return; }
           updateHud(config.enabled ? "监听中" : "已暂停", config.enabled ? "active" : "paused");
         } else if (action === "reset") {
           state.autoTurns = 0;
@@ -540,7 +585,7 @@
           state.drawerOpen = !state.drawerOpen;
           renderDrawer();
         } else if (action === "open-options") {
-          chrome.runtime.sendMessage({ type: "OPEN_OPTIONS" }).catch(() => {});
+          safeSendMessage({ type: "OPEN_OPTIONS" });
         } else if (action === "highlight") {
           const n = highlightDetectedElements();
           updateHud(`已高亮 ${n} 个页面元素`, state.statusKind);
@@ -591,6 +636,7 @@
   }, true);
 
   async function evaluateAndAct() {
+    if (!isContextAlive()) { handleContextInvalidated(); return; }
     if (!config || !config.enabled || state.inFlight) return;
 
     if (tryAutoClickButtons()) {
